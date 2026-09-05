@@ -1,0 +1,6 @@
+{
+  "name": "Unika Gaming Shop",
+  "description": "Premier gaming currency store for instant top-ups, game diamonds, UC, points, and 24/7 delivery with order tracking and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

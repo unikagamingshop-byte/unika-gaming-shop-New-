@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "games": {
+      "title": "Game",
+      "description": "Game catalog item with packages and metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "image": { "type": "string" },
+        "bannerUrl": { "type": "string" },
+        "iconUrl": { "type": "string" },
+        "currencyName": { "type": "string" },
+        "idTypeLabel": { "type": "string" },
+        "idPlaceholder": { "type": "string" },
+        "hasServerZone": { "type": "boolean" },
+        "zoneLabel": { "type": "string" },
+        "zonePlaceholder": { "type": "string" },
+        "badge": { "type": "string" },
+        "packages": { "type": "array" },
+        "isSlider": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "isTopSelling": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "deliverySpeed": { "type": "string" },
+        "rating": { "type": "number" },
+        "salesCount": { "type": "number" },
+        "description": { "type": "string" }
+      },
+      "required": ["id"]
+    },
+    "orders": {
+      "title": "Order",
+      "description": "Top-up order purchase request",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameName": { "type": "string" },
+        "packageName": { "type": "string" },
+        "price": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "customerWhatsapp": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "gameId", "packageName", "price", "status"]
+    },
+    "users": {
+      "title": "User",
+      "description": "User profile with wallet balance and spend stats",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "password": { "type": "string" },
+        "totalSpent": { "type": "number" },
+        "orderCount": { "type": "number" },
+        "walletBalance": { "type": "number" }
+      },
+      "required": ["id", "email"]
+    },
+    "admins": {
+      "title": "Admin",
+      "description": "Administrator and staff credentials",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "username": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" }
+      },
+      "required": ["id"]
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Store configuration and showcase banners",
+      "type": "object",
+      "properties": {
+        "sliderGameIds": { "type": "array" },
+        "featuredGameIds": { "type": "array" }
+      }
+    },
+    "chats": {
+      "title": "ChatMessage",
+      "description": "Live support chat message",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "role": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "text", "timestamp"]
+    },
+    "topups": {
+      "title": "WalletTopup",
+      "description": "User wallet reload request",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "amount": { "type": "number" },
+        "platform": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "status": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "userEmail", "amount", "status"]
+    },
+    "adjustments": {
+      "title": "BalanceAdjustment",
+      "description": "Admin wallet balance credit/debit record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "adminName": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string" },
+        "reason": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "userEmail", "amount", "type"]
+    }
+  },
+  "firestore": {
+    "/games/{gameId}": {
+      "entity": "games",
+      "description": "Game titles and packages"
+    },
+    "/orders/{orderId}": {
+      "entity": "orders",
+      "description": "Customer purchase orders"
+    },
+    "/users/{userId}": {
+      "entity": "users",
+      "description": "Registered user accounts and wallets"
+    },
+    "/admins/{adminId}": {
+      "entity": "admins",
+      "description": "Administrator accounts"
+    },
+    "/settings/{settingId}": {
+      "entity": "settings",
+      "description": "Application settings"
+    },
+    "/chats/{chatId}": {
+      "entity": "chats",
+      "description": "Customer support messages"
+    },
+    "/topups/{topupId}": {
+      "entity": "topups",
+      "description": "Wallet topup requests"
+    },
+    "/adjustments/{adjustmentId}": {
+      "entity": "adjustments",
+      "description": "Admin balance adjustment audit logs"
+    }
+  }
+}
