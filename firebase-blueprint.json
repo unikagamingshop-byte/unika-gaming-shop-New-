@@ -93,7 +93,10 @@
       "type": "object",
       "properties": {
         "sliderGameIds": { "type": "array" },
-        "featuredGameIds": { "type": "array" }
+        "featuredGameIds": { "type": "array" },
+        "googleSheetsWebhookUrl": { "type": "string" },
+        "googleSheetsSpreadsheetId": { "type": "string" },
+        "googleSheetsAutoSync": { "type": "boolean" }
       }
     },
     "chats": {

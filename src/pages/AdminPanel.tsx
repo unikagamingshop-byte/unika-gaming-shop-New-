@@ -64,10 +64,19 @@ import {
   CreditCard,
   PhoneCall,
   Edit3,
-  Infinity as InfinityIcon
+  Infinity as InfinityIcon,
+  Copy,
+  Download,
+  Upload,
+  RotateCcw,
+  FileSpreadsheet,
+  AlertTriangle,
+  Server
 } from 'lucide-react';
 import { EditProductModal } from '../components/EditProductModal';
 import { AVATAR_OPTIONS, DEFAULT_PAYMENT_METHODS, getActivePaymentNumber, getPaymentNumbersList } from '../data/initialData';
+import { GOOGLE_SHEETS_SCHEMA_LIST } from '../data/sheetsSchema';
+import appsScriptCode from '../../google-apps-script/Code.gs?raw';
 import { 
   getRoleRank, 
   getRoleDisplayName, 
@@ -114,7 +123,14 @@ export const AdminPanel: React.FC = () => {
     adminChats,
     adminPresences,
     sendAdminChatMessage,
-    reactToAdminChatMessage
+    reactToAdminChatMessage,
+    backupDiagnostics,
+    saveGoogleSheetsConfig,
+    pingGoogleSheets,
+    backupAllToSheets,
+    restoreFromSheets,
+    recheckFirebaseConnection,
+    setForcedSheetsFailover
   } = useApp();
 
   // Current Logged In Admin Role & Permissions
@@ -123,13 +139,17 @@ export const AdminPanel: React.FC = () => {
   const roleDisplayName = getRoleDisplayName(userRole);
 
   // Active Admin Sub-Tab
-  const [activeTab, setActiveTab] = useState<'analytics' | 'orders' | 'products' | 'users' | 'promocodes' | 'wallet' | 'admins' | 'chat' | 'adminchat' | 'privacy' | 'payment'>('analytics');
+  const [activeTab, setActiveTab] = useState<
+    'analytics' | 'orders' | 'products' | 'users' | 'promocodes' | 'wallet' | 'admins' | 'chat' | 'adminchat' | 'privacy' | 'payment' | 'sheets_backup'
+  >('analytics');
 
   // Auto-redirect to first permitted tab if activeTab is not allowed for userRole
   useEffect(() => {
     if (!isTabAllowedForRole(activeTab, userRole)) {
-      const allTabs: ('analytics' | 'orders' | 'products' | 'users' | 'promocodes' | 'wallet' | 'admins' | 'chat' | 'adminchat' | 'privacy' | 'payment')[] = [
-        'analytics', 'orders', 'products', 'users', 'promocodes', 'wallet', 'admins', 'chat', 'adminchat', 'privacy', 'payment'
+      const allTabs: (
+        'analytics' | 'orders' | 'products' | 'users' | 'promocodes' | 'wallet' | 'admins' | 'chat' | 'adminchat' | 'privacy' | 'payment' | 'sheets_backup'
+      )[] = [
+        'analytics', 'orders', 'products', 'users', 'promocodes', 'wallet', 'admins', 'chat', 'adminchat', 'privacy', 'payment', 'sheets_backup'
       ];
       const firstAllowed = allTabs.find((t) => isTabAllowedForRole(t, userRole));
       if (firstAllowed) {
@@ -137,6 +157,147 @@ export const AdminPanel: React.FC = () => {
       }
     }
   }, [userRole, activeTab]);
+
+  // Google Sheets Secondary Backup & Auto-Failover Manager State
+  const [sheetsWebhookInput, setSheetsWebhookInput] = useState<string>(
+    settings?.googleSheetsWebhookUrl || backupDiagnostics?.sheetsStatus?.webhookUrl || ''
+  );
+  const [sheetsSpreadsheetIdInput, setSheetsSpreadsheetIdInput] = useState<string>(
+    settings?.googleSheetsSpreadsheetId || backupDiagnostics?.sheetsStatus?.spreadsheetId || ''
+  );
+  const [sheetsAutoSyncInput, setSheetsAutoSyncInput] = useState<boolean>(
+    settings?.googleSheetsAutoSync !== undefined
+      ? settings.googleSheetsAutoSync
+      : backupDiagnostics?.sheetsStatus?.autoSync ?? true
+  );
+  const [isSavingSheetsCfg, setIsSavingSheetsCfg] = useState(false);
+  const [isPingingSheets, setIsPingingSheets] = useState(false);
+  const [isBackingUpSheets, setIsBackingUpSheets] = useState(false);
+  const [isRestoringSheets, setIsRestoringSheets] = useState(false);
+  const [pushRestoreToFirebase, setPushRestoreToFirebase] = useState(false);
+  const [isCheckingFirebase, setIsCheckingFirebase] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedSheetName, setCopiedSheetName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const remoteUrl = settings?.googleSheetsWebhookUrl || backupDiagnostics?.sheetsStatus?.webhookUrl || '';
+    if (remoteUrl && !sheetsWebhookInput) {
+      setSheetsWebhookInput(remoteUrl);
+    }
+    const remoteSheetId = settings?.googleSheetsSpreadsheetId || backupDiagnostics?.sheetsStatus?.spreadsheetId || '';
+    if (remoteSheetId && !sheetsSpreadsheetIdInput) {
+      setSheetsSpreadsheetIdInput(remoteSheetId);
+    }
+    if (typeof settings?.googleSheetsAutoSync === 'boolean') {
+      setSheetsAutoSyncInput(settings.googleSheetsAutoSync);
+    }
+  }, [
+    settings?.googleSheetsWebhookUrl,
+    settings?.googleSheetsSpreadsheetId,
+    settings?.googleSheetsAutoSync,
+    backupDiagnostics?.sheetsStatus?.webhookUrl,
+    backupDiagnostics?.sheetsStatus?.spreadsheetId
+  ]);
+
+  const handleSaveSheetsConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingSheetsCfg(true);
+    try {
+      await saveGoogleSheetsConfig(
+        sheetsWebhookInput.trim(),
+        sheetsAutoSyncInput,
+        sheetsSpreadsheetIdInput.trim()
+      );
+    } catch {
+      showToast('Failed to save Google Sheets configuration', 'error');
+    } finally {
+      setIsSavingSheetsCfg(false);
+    }
+  };
+
+  const handleTestSheetsPing = async () => {
+    setIsPingingSheets(true);
+    try {
+      const res = await pingGoogleSheets(sheetsWebhookInput.trim() || undefined);
+      if (res.success) {
+        showToast(`Connected! Sheets ready (${res.sheets?.length || 11} tabs verified).`, 'success');
+      } else {
+        showToast(res.error || 'Could not connect to Google Sheets Web App.', 'error');
+      }
+    } finally {
+      setIsPingingSheets(false);
+    }
+  };
+
+  const handleBackupAllToSheets = async () => {
+    setIsBackingUpSheets(true);
+    try {
+      const res = await backupAllToSheets(sheetsWebhookInput.trim() || undefined);
+      if (res.success) {
+        showToast('All collections backed up to Google Sheets successfully!', 'success');
+      } else {
+        showToast(res.error || 'Backup to Google Sheets failed.', 'error');
+      }
+    } finally {
+      setIsBackingUpSheets(false);
+    }
+  };
+
+  const handleRestoreFromSheets = async () => {
+    setIsRestoringSheets(true);
+    try {
+      const res = await restoreFromSheets(pushRestoreToFirebase, sheetsWebhookInput.trim() || undefined);
+      if (res.success) {
+        showToast(
+          pushRestoreToFirebase
+            ? 'Data restored from Google Sheets & pushed to Firebase!'
+            : 'Data loaded from Google Sheets backup into live store!',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Failed to restore from Google Sheets.', 'error');
+      }
+    } finally {
+      setIsRestoringSheets(false);
+    }
+  };
+
+  const handleRecheckFirebase = async () => {
+    setIsCheckingFirebase(true);
+    try {
+      const online = await recheckFirebaseConnection();
+      if (online) {
+        showToast('Firebase Firestore is online and active!', 'success');
+      } else {
+        showToast('Firebase is still offline. Google Sheets backup continues serving the store.', 'info');
+      }
+    } finally {
+      setIsCheckingFirebase(false);
+    }
+  };
+
+  const handleCopyAppsScript = async () => {
+    try {
+      await navigator.clipboard.writeText(appsScriptCode);
+      setCopiedCode(true);
+      showToast('Google Apps Script (Code.gs) copied to clipboard!', 'success');
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      showToast('Copy failed. Please select the script text manually.', 'error');
+    }
+  };
+
+  const handleCopySheetHeaders = async (sheetName: string, columns: string[], format: 'tsv' | 'csv') => {
+    try {
+      const text = format === 'tsv' ? columns.join('\t') : columns.join(', ');
+      await navigator.clipboard.writeText(text);
+      setCopiedSheetName(sheetName);
+      showToast(`Copied ${columns.length} columns for "${sheetName}"!`, 'success');
+      setTimeout(() => setCopiedSheetName(null), 2000);
+    } catch {
+      showToast('Copy failed', 'error');
+    }
+  };
 
   // Support & HR Draft Topup Request State
   const [showDraftTopupModal, setShowDraftTopupModal] = useState(false);
@@ -874,10 +1035,21 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-mono">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Firebase Firestore: Live</span>
-          </div>
+          {backupDiagnostics.isUsingSheetsPrimary ? (
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-mono">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span>Google Sheets Failover: Active</span>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-mono">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>
+                {backupDiagnostics.firebaseStatus === 'connecting'
+                  ? 'Firebase Firestore: Connecting'
+                  : 'Firebase Firestore: Live'}
+              </span>
+            </div>
+          )}
           <button
             onClick={logoutAdmin}
             className="px-4 py-2 rounded-xl bg-rose-600/15 border border-rose-500/30 text-rose-400 hover:bg-rose-600 hover:text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer"
@@ -901,7 +1073,8 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
           { id: 'chat', label: 'Live Support Desk', icon: MessageSquare },
           { id: 'adminchat', label: 'Internal Staff Chat', icon: Users },
           { id: 'privacy', label: 'Privacy Policy', icon: FileText },
-          { id: 'payment', label: 'Payment Methods & Numbers', icon: PhoneCall }
+          { id: 'payment', label: 'Payment Methods & Numbers', icon: PhoneCall },
+          { id: 'sheets_backup', label: 'Google Sheets Backup', icon: FileSpreadsheet }
         ]
         .filter((tab) => isTabAllowedForRole(tab.id, userRole))
         .map((tab) => {
@@ -2619,6 +2792,339 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 10: GOOGLE SHEETS SECONDARY BACKUP & AUTO-FAILOVER */}
+      {activeTab === 'sheets_backup' && (
+        <div className="space-y-6">
+          {/* Status & Failover Banner */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-emerald-500/15 text-emerald-400 rounded-2xl border border-emerald-500/30">
+                  <FileSpreadsheet className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-white">
+                    Google Sheets Secondary Backup & Auto-Failover
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Mirrors store records to Google Sheets and automatically takes over if Firebase goes offline or hits quota.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleRecheckFirebase}
+                  disabled={isCheckingFirebase}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingFirebase ? 'animate-spin' : ''}`} />
+                  <span>{isCheckingFirebase ? 'Checking...' : 'Recheck Firebase'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setForcedSheetsFailover(!backupDiagnostics.forcedSheetsFailover)}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer border ${
+                    backupDiagnostics.forcedSheetsFailover
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white border-amber-400/40'
+                      : 'bg-slate-950 hover:bg-slate-800 text-amber-300 border-amber-500/30'
+                  }`}
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>
+                    {backupDiagnostics.forcedSheetsFailover
+                      ? 'Exit Failover Test Mode'
+                      : 'Simulate Firebase Off (Test Sheets)'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Live Health Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                  Active Data Engine
+                </span>
+                <p
+                  className={`text-base font-black ${
+                    backupDiagnostics.isUsingSheetsPrimary ? 'text-amber-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {backupDiagnostics.isUsingSheetsPrimary
+                    ? 'Google Sheets (Auto-Failover)'
+                    : 'Firebase Firestore (Primary)'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {backupDiagnostics.forcedSheetsFailover
+                    ? 'Manual failover test active'
+                    : backupDiagnostics.isUsingSheetsPrimary
+                      ? 'Automatically running from secondary Google Sheets backup'
+                      : 'Primary real-time Firestore active'}
+                </p>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                  Firebase Health
+                </span>
+                <p
+                  className={`text-base font-black ${
+                    backupDiagnostics.firebaseStatus === 'online'
+                      ? 'text-emerald-400'
+                      : backupDiagnostics.firebaseStatus === 'offline'
+                        ? 'text-rose-400'
+                        : 'text-sky-400'
+                  }`}
+                >
+                  {backupDiagnostics.firebaseStatus.toUpperCase()}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {backupDiagnostics.lastFirebaseError
+                    ? `Last Error: ${backupDiagnostics.lastFirebaseError}`
+                    : 'Healthy connection (recovery probe runs every 45s when offline)'}
+                </p>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                  Sheets Sync Activity
+                </span>
+                <p className="text-base font-black text-indigo-400">
+                  {backupDiagnostics.sheetsStatus.isConfigured ? 'Configured & Ready' : 'Needs Web App URL'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Last Sync:{' '}
+                  {backupDiagnostics.sheetsStatus.lastSyncAt
+                    ? new Date(backupDiagnostics.sheetsStatus.lastSyncAt).toLocaleString()
+                    : 'Never'}
+                </p>
+              </div>
+            </div>
+
+            {backupDiagnostics.sheetsStatus.lastError && (
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>Sheets Sync Warning: {backupDiagnostics.sheetsStatus.lastError}</span>
+              </div>
+            )}
+
+            {/* Webhook Configuration & Manual Backup / Restore */}
+            <form onSubmit={handleSaveSheetsConfig} className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                <div className="lg:col-span-5 space-y-1.5">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Google Apps Script Web App URL
+                  </label>
+                  <input
+                    type="url"
+                    value={sheetsWebhookInput}
+                    onChange={(e) => setSheetsWebhookInput(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfy.../exec"
+                    className="w-full px-4 py-3 bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-xl text-white text-xs font-mono focus:outline-none"
+                  />
+                </div>
+
+                <div className="lg:col-span-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Google Sheet ID
+                    </label>
+                    {sheetsSpreadsheetIdInput.trim() && (
+                      <a
+                        href={`https://docs.google.com/spreadsheets/d/${sheetsSpreadsheetIdInput.trim()}/edit`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
+                      >
+                        <span>Open Sheet</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={sheetsSpreadsheetIdInput}
+                    onChange={(e) => setSheetsSpreadsheetIdInput(e.target.value)}
+                    placeholder="1cNhBol8IjCcbrSWnwPs..."
+                    className="w-full px-4 py-3 bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-xl text-emerald-300 text-xs font-mono focus:outline-none"
+                  />
+                </div>
+
+                <div className="lg:col-span-4 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                  <button
+                    type="submit"
+                    disabled={isSavingSheetsCfg}
+                    className="flex-1 py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingSheetsCfg ? 'Saving...' : 'Save Config'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTestSheetsPing}
+                    disabled={isPingingSheets}
+                    className="py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                  >
+                    {isPingingSheets ? 'Pinging...' : 'Test Ping'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-800/80">
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs text-slate-300 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={sheetsAutoSyncInput}
+                    onChange={(e) => setSheetsAutoSyncInput(e.target.checked)}
+                    className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+                  />
+                  <span>Auto-mirror every Firebase create/update/delete to Google Sheets in real time</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleBackupAllToSheets}
+                    disabled={isBackingUpSheets}
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-lg shadow-emerald-600/20"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isBackingUpSheets ? 'Backing Up...' : 'Backup All Now'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleRestoreFromSheets}
+                    disabled={isRestoringSheets}
+                    className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isRestoringSheets ? 'Restoring...' : 'Restore From Sheets'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={pushRestoreToFirebase}
+                  onChange={(e) => setPushRestoreToFirebase(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-amber-500 cursor-pointer"
+                />
+                <span>When clicking "Restore From Sheets", also push restored records back into Firebase if online</span>
+              </label>
+            </form>
+          </div>
+
+          {/* Google Apps Script (Code.gs) Setup Section */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-lg font-black text-white">
+                  Google Apps Script (Code.gs)
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Paste this into Google Sheets → Extensions → Apps Script, run <code className="text-indigo-300">setupSheets</code> once, and Deploy as Web App (Execute as: Me, Access: Anyone).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyAppsScript}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer w-fit shrink-0"
+              >
+                {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedCode ? 'Copied Code.gs' : 'Copy Full Code.gs'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-1">
+                <span className="text-[10px] font-black uppercase text-indigo-400">Step 1</span>
+                <p className="text-slate-300 font-semibold">Create a Google Sheet and open Extensions → Apps Script.</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-1">
+                <span className="text-[10px] font-black uppercase text-indigo-400">Step 2</span>
+                <p className="text-slate-300 font-semibold">Replace Code.gs with this script and save.</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-1">
+                <span className="text-[10px] font-black uppercase text-indigo-400">Step 3</span>
+                <p className="text-slate-300 font-semibold">Run <code className="text-emerald-400">setupSheets()</code> once to auto-create all 11 tabs & headers.</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-1">
+                <span className="text-[10px] font-black uppercase text-indigo-400">Step 4</span>
+                <p className="text-slate-300 font-semibold">Deploy → New deployment → Web app (Anyone) & paste URL above.</p>
+              </div>
+            </div>
+
+            <pre className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-80 overflow-y-auto leading-relaxed">
+              {appsScriptCode}
+            </pre>
+          </div>
+
+          {/* All 11 Google Sheet Names & Column Names Reference */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xl">
+            <div className="border-b border-slate-800 pb-4">
+              <h3 className="text-lg font-black text-white">
+                All Google Sheet Names & Exact Column Names ({GOOGLE_SHEETS_SCHEMA_LIST.length} Sheets)
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Running <code className="text-indigo-300">setupSheets()</code> creates every sheet tab and Row 1 column header automatically, or use the copy buttons below.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {GOOGLE_SHEETS_SCHEMA_LIST.map((schema) => (
+                <div
+                  key={schema.sheetName}
+                  className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 font-mono font-black text-xs">
+                          {schema.sheetName}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {schema.columns.length} columns
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">{schema.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopySheetHeaders(schema.sheetName, schema.columns, 'tsv')}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedSheetName === schema.sheetName ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>Copy Row 1 Headers</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {schema.columns.map((col, idx) => (
+                      <code
+                        key={col}
+                        className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-300"
+                      >
+                        <span className="text-slate-500 mr-1">{idx + 1}.</span>
+                        {col}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

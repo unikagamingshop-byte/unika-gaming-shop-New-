@@ -16,7 +16,8 @@ import {
   OTPRecord,
   PromoCode
 } from '../types';
-import { unikaDataService } from '../services/unikaDataService';
+import { unikaDataService, BackupDiagnostics } from '../services/unikaDataService';
+import { googleSheetsBackupService } from '../services/googleSheetsBackupService';
 
 interface Toast {
   id: string;
@@ -41,6 +42,7 @@ interface AppContextType {
   adminPresences: Record<string, string>;
   settings: Settings;
   promoCodes: PromoCode[];
+  backupDiagnostics: BackupDiagnostics;
   toasts: Toast[];
   navigateTo: (page: ActivePage, game?: Game | null, gameId?: string) => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -84,6 +86,13 @@ interface AppContextType {
   reactToAdminChatMessage: (messageId: string, adminId: string, emoji: '✅' | '❌') => Promise<void>;
   updateAdminPresence: (admin: { id?: string; username?: string; role?: string }) => Promise<void>;
   refreshData: () => Promise<void>;
+  // Secondary Google Sheets Backup & Failover
+  saveGoogleSheetsConfig: (webhookUrl: string, autoSync: boolean, spreadsheetId?: string) => Promise<void>;
+  pingGoogleSheets: (overrideUrl?: string) => Promise<{ success: boolean; sheets?: string[]; error?: string }>;
+  backupAllToSheets: (overrideUrl?: string) => Promise<{ success: boolean; syncedAt?: string; error?: string }>;
+  restoreFromSheets: (pushToFirebaseIfOnline?: boolean, overrideUrl?: string) => Promise<{ success: boolean; error?: string }>;
+  recheckFirebaseConnection: () => Promise<boolean>;
+  setForcedSheetsFailover: (enabled: boolean) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -119,6 +128,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [adminPresences, setAdminPresences] = useState<Record<string, string>>(() => unikaDataService.getAdminPresences());
   const [settings, setSettings] = useState<Settings>(() => unikaDataService.getSettings());
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>(() => unikaDataService.getPromoCodes());
+  const [backupDiagnostics, setBackupDiagnostics] = useState<BackupDiagnostics>(() => unikaDataService.getBackupDiagnostics());
 
   const [otpRecords, setOtpRecords] = useState<OTPRecord[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -137,6 +147,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSettings(unikaDataService.getSettings());
     setPromoCodes(unikaDataService.getPromoCodes());
     setCurrentUser(unikaDataService.getCurrentUser());
+    setBackupDiagnostics(unikaDataService.getBackupDiagnostics());
   }, []);
 
   // Heartbeat active admin presence
@@ -1045,6 +1056,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Data synchronized with live server', 'info');
   };
 
+  const saveGoogleSheetsConfig = async (webhookUrl: string, autoSync: boolean, spreadsheetId?: string) => {
+    const trimmed = webhookUrl.trim();
+    const cleanSheetId = spreadsheetId?.trim();
+    googleSheetsBackupService.setConfig(trimmed, autoSync, cleanSheetId);
+    const updatedSettings: Settings = {
+      ...unikaDataService.getSettings(),
+      googleSheetsWebhookUrl: trimmed,
+      ...(cleanSheetId ? { googleSheetsSpreadsheetId: cleanSheetId } : {}),
+      googleSheetsAutoSync: autoSync
+    };
+    await unikaDataService.saveSettings(updatedSettings);
+    syncLocalState();
+    showToast('Google Sheets backup settings saved!', 'success');
+  };
+
+  const pingGoogleSheets = async (overrideUrl?: string) => {
+    const res = await googleSheetsBackupService.ping(overrideUrl);
+    syncLocalState();
+    return res;
+  };
+
+  const backupAllToSheets = async (overrideUrl?: string) => {
+    const res = await unikaDataService.backupAllToSheets(overrideUrl);
+    syncLocalState();
+    return res;
+  };
+
+  const restoreFromSheets = async (pushToFirebaseIfOnline = false, overrideUrl?: string) => {
+    const res = await unikaDataService.restoreFromSheets(pushToFirebaseIfOnline, overrideUrl);
+    syncLocalState();
+    return res;
+  };
+
+  const recheckFirebaseConnection = async () => {
+    const online = await unikaDataService.recheckFirebaseConnection();
+    syncLocalState();
+    return online;
+  };
+
+  const setForcedSheetsFailover = async (enabled: boolean) => {
+    await unikaDataService.setForcedFailover(enabled);
+    syncLocalState();
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1064,6 +1119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminPresences,
         settings,
         promoCodes,
+        backupDiagnostics,
         toasts,
         navigateTo,
         showToast,
@@ -1098,7 +1154,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendAdminChatMessage,
         reactToAdminChatMessage,
         updateAdminPresence,
-        refreshData
+        refreshData,
+        saveGoogleSheetsConfig,
+        pingGoogleSheets,
+        backupAllToSheets,
+        restoreFromSheets,
+        recheckFirebaseConnection,
+        setForcedSheetsFailover
       }}
     >
       {children}

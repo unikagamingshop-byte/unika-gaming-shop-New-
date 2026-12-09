@@ -9,9 +9,139 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: "15mb" }));
 
   // API ROUTES
+  const DEFAULT_SHEETS_WEBHOOK_URL =
+    "https://script.google.com/macros/s/AKfycbypLazSPIXLNrhwU4OXRTkO8THpmWBK-Yj-z9aMk_8Rt2h8qTeTKzqscnwpIkF6H0Ix/exec";
+  const DEFAULT_SHEETS_SPREADSHEET_ID = "1cNhBol8IjCcbrSWnwPs-NflWYDsKqJNOHddyaiVKNtE";
+
+  const isValidAppsScriptUrl = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl);
+      return (
+        parsed.protocol === "https:" &&
+        (parsed.hostname === "script.google.com" || parsed.hostname === "script.googleusercontent.com")
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  app.get("/api/sheets-backup/status", (_req, res) => {
+    const envUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || DEFAULT_SHEETS_WEBHOOK_URL).trim();
+    res.json({
+      success: true,
+      hasEnvWebhook: Boolean(envUrl && isValidAppsScriptUrl(envUrl)),
+      hasSecret: Boolean((process.env.GOOGLE_SHEETS_BACKUP_SECRET || "").trim())
+    });
+  });
+
+  app.get("/api/sheets-backup", async (req, res) => {
+    try {
+      const rawUrl = String(
+        req.query.webhookUrl || process.env.GOOGLE_SHEETS_WEBHOOK_URL || DEFAULT_SHEETS_WEBHOOK_URL
+      ).trim();
+      if (!rawUrl || !isValidAppsScriptUrl(rawUrl)) {
+        return res.status(400).json({
+          success: false,
+          error: "Valid Google Apps Script Web App URL is not configured."
+        });
+      }
+
+      const action = String(req.query.action || "ping");
+      const targetUrl = new URL(rawUrl);
+      targetUrl.searchParams.set("action", action);
+
+      const sheetId = String(
+        req.query.spreadsheetId || process.env.GOOGLE_SHEETS_SPREADSHEET_ID || DEFAULT_SHEETS_SPREADSHEET_ID
+      ).trim();
+      if (sheetId) {
+        targetUrl.searchParams.set("spreadsheetId", sheetId);
+      }
+
+      const envSecret = (process.env.GOOGLE_SHEETS_BACKUP_SECRET || "").trim();
+      const reqSecret = String(req.query.secret || "").trim();
+      if (envSecret || reqSecret) {
+        targetUrl.searchParams.set("secret", envSecret || reqSecret);
+      }
+
+      const response = await fetch(targetUrl.toString(), {
+        method: "GET",
+        redirect: "follow"
+      });
+      const text = await response.text();
+      try {
+        const parsed = JSON.parse(text);
+        return res.status(response.ok ? 200 : 502).json(parsed);
+      } catch {
+        const needsAccess = text.includes("You need access") || text.includes("accounts.google.com");
+        return res.status(502).json({
+          success: false,
+          error: needsAccess
+            ? "Google Apps Script permission denied ('You need access'). In Apps Script -> Deploy -> Manage deployments -> Edit -> set 'Who has access' to 'Anyone' and redeploy."
+            : "Unexpected non-JSON response from Google Apps Script. Ensure Web App access is set to Anyone."
+        });
+      }
+    } catch (error: any) {
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "Failed to reach Google Sheets backup service"
+      });
+    }
+  });
+
+  app.post("/api/sheets-backup", async (req, res) => {
+    try {
+      const { webhookUrl, secret, ...payload } = req.body || {};
+      const rawUrl = String(
+        webhookUrl || process.env.GOOGLE_SHEETS_WEBHOOK_URL || DEFAULT_SHEETS_WEBHOOK_URL
+      ).trim();
+      if (!rawUrl || !isValidAppsScriptUrl(rawUrl)) {
+        return res.status(400).json({
+          success: false,
+          error: "Valid Google Apps Script Web App URL is not configured."
+        });
+      }
+
+      const envSecret = (process.env.GOOGLE_SHEETS_BACKUP_SECRET || "").trim();
+      const outgoingPayload: Record<string, any> = {
+        spreadsheetId:
+          String(payload?.spreadsheetId || process.env.GOOGLE_SHEETS_SPREADSHEET_ID || DEFAULT_SHEETS_SPREADSHEET_ID).trim(),
+        ...payload
+      };
+      if (envSecret || secret) {
+        outgoingPayload.secret = envSecret || secret;
+      }
+
+      const response = await fetch(rawUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(outgoingPayload),
+        redirect: "follow"
+      });
+
+      const text = await response.text();
+      try {
+        const parsed = JSON.parse(text);
+        return res.status(response.ok ? 200 : 502).json(parsed);
+      } catch {
+        const needsAccess = text.includes("You need access") || text.includes("accounts.google.com");
+        return res.status(502).json({
+          success: false,
+          error: needsAccess
+            ? "Google Apps Script permission denied ('You need access'). In Apps Script -> Deploy -> Manage deployments -> Edit -> set 'Who has access' to 'Anyone' and redeploy."
+            : "Unexpected non-JSON response from Google Apps Script. Make sure you deployed as Web App with access set to Anyone."
+        });
+      }
+    } catch (error: any) {
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "Failed to write to Google Sheets backup"
+      });
+    }
+  });
+
   app.post("/api/send-otp", async (req, res) => {
     try {
       const { email, subject, text, otpCode, userName } = req.body;

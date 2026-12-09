@@ -225,6 +225,9 @@ export interface Settings {
   featuredGameIds: string[];
   privacyPolicyText?: string;
   paymentMethods?: PaymentMethodItem[];
+  googleSheetsWebhookUrl?: string;
+  googleSheetsSpreadsheetId?: string;
+  googleSheetsAutoSync?: boolean;
 }
 
 export interface OTPRecord {
