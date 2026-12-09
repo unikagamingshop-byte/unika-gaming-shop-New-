@@ -24,8 +24,8 @@ export const MobileBottomNav: React.FC = () => {
     if (!currentUser) return 0;
     return orders.filter(
       (o) => 
-        (o.userId === currentUser.id || o.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase()) &&
-        (o.status === 'Pending' || o.status === 'Processing')
+        (o.userId === currentUser.id || o.walletOwnerId === currentUser.id || o.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase()) &&
+        (o.status === 'Verifying Payment' || o.status === 'Pending' || o.status === 'Processing')
     ).length;
   }, [orders, currentUser]);
 

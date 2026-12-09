@@ -16,7 +16,7 @@ import {
 export const MyOrdersPage: React.FC = () => {
   const { orders, currentUser, navigateTo } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'Pending' | 'Processing' | 'Completed' | 'Failed'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'Verifying Payment' | 'Pending' | 'Processing' | 'Completed' | 'Cancelled' | 'Failed'>('ALL');
 
   // Filter orders
   const displayedOrders = React.useMemo(() => {
@@ -26,18 +26,20 @@ export const MyOrdersPage: React.FC = () => {
       // Is it owned by the current logged-in user?
       const isMyOrder = currentUser 
         ? (order.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase() || 
+           order.walletOwnerId === currentUser.id ||
            order.userId === currentUser.id || 
-           (currentUser.phone && order.customerWhatsapp?.includes(currentUser.phone)))
+           (currentUser.phone && order.customerWhatsapp && String(order.customerWhatsapp).includes(String(currentUser.phone))))
         : false;
 
       // Does it match the search query?
       const matchesSearch = q ? (
         order.id.toLowerCase().includes(q) ||
         order.gameName.toLowerCase().includes(q) ||
-        order.packageName.toLowerCase().includes(q) ||
-        (order.transactionId && order.transactionId.toLowerCase().includes(q)) ||
+        String(order.packageName).toLowerCase().includes(q) ||
+        (order.transactionId && String(order.transactionId).toLowerCase().includes(q)) ||
+        (order.trxId && String(order.trxId).toLowerCase().includes(q)) ||
         (order.customerEmail && order.customerEmail.toLowerCase().includes(q)) ||
-        (order.customerWhatsapp && order.customerWhatsapp.includes(q))
+        (order.customerWhatsapp && String(order.customerWhatsapp).includes(q))
       ) : true;
 
       const matchesStatus = statusFilter === 'ALL' || order.status === statusFilter;
@@ -53,8 +55,9 @@ export const MyOrdersPage: React.FC = () => {
         // For guests, only allow exact matches on specific fields to protect privacy.
         const guestMatch = 
           order.id.toLowerCase() === q ||
-          (order.transactionId && order.transactionId.toLowerCase() === q) ||
-          (order.customerWhatsapp && order.customerWhatsapp === q) ||
+          (order.transactionId && String(order.transactionId).toLowerCase() === q) ||
+          (order.trxId && String(order.trxId).toLowerCase() === q) ||
+          (order.customerWhatsapp && String(order.customerWhatsapp) === q) ||
           (order.customerEmail && order.customerEmail.toLowerCase() === q);
 
         return guestMatch && matchesStatus;
@@ -78,21 +81,34 @@ export const MyOrdersPage: React.FC = () => {
             Processing
           </span>
         );
+      case 'Verifying Payment':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-black uppercase">
+            <Clock className="w-3.5 h-3.5" />
+            Verifying Payment
+          </span>
+        );
+      case 'Pending':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-400 text-xs font-black uppercase">
+            <Clock className="w-3.5 h-3.5" />
+            Pending
+          </span>
+        );
       case 'Cancelled':
       case 'Failed':
       case 'Rejected':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-black uppercase">
             <XCircle className="w-3.5 h-3.5" />
-            Failed
+            {status}
           </span>
         );
-      case 'Pending':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-black uppercase">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-500/15 border border-slate-500/30 text-slate-300 text-xs font-black uppercase">
             <Clock className="w-3.5 h-3.5" />
-            Pending Verification
+            {status}
           </span>
         );
     }
@@ -125,7 +141,7 @@ export const MyOrdersPage: React.FC = () => {
 
         {/* Status Filters */}
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 scrollbar-none text-[10px] sm:text-xs font-bold uppercase -mx-1 px-1">
-          {(['ALL', 'Pending', 'Processing', 'Completed', 'Failed'] as const).map((status) => (
+          {(['ALL', 'Verifying Payment', 'Pending', 'Processing', 'Completed', 'Cancelled', 'Failed'] as const).map((status) => (
             <button
               key={status}
               onClick={() => setStatusFilter(status)}
@@ -196,8 +212,8 @@ export const MyOrdersPage: React.FC = () => {
 
                 <div className="bg-slate-950/60 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-800/80">
                   <p className="text-[10px] text-slate-500 font-bold uppercase">TrxID</p>
-                  <p className="text-indigo-400 font-mono font-bold truncate mt-0.5" title={order.transactionId}>
-                    {order.transactionId || 'None'}
+                  <p className="text-indigo-400 font-mono font-bold truncate mt-0.5" title={String(order.transactionId || order.trxId || '')}>
+                    {order.transactionId || order.trxId || 'None'}
                   </p>
                 </div>
               </div>

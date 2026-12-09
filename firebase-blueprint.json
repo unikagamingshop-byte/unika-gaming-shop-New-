@@ -47,7 +47,11 @@
         "customerEmail": { "type": "string" },
         "customerWhatsapp": { "type": "string" },
         "date": { "type": "string" },
-        "status": { "type": "string" }
+        "status": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "walletDeducted": { "type": "boolean" },
+        "walletRefunded": { "type": "boolean" },
+        "walletOwnerId": { "type": "string" }
       },
       "required": ["id", "gameId", "packageName", "price", "status"]
     },

@@ -640,7 +640,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
       .filter((o) => o.status === 'Completed' || o.status === 'Processing')
       .reduce((sum, o) => sum + (Number(o.price) || 0), 0);
 
-    const pendingOrdersCount = orders.filter((o) => o.status === 'Pending').length;
+    const pendingOrdersCount = orders.filter((o) => o.status === 'Pending' || o.status === 'Verifying Payment').length;
     const pendingTopupsCount = walletTopups.filter((t) => t.status === 'Pending').length;
 
     return {
@@ -1048,7 +1048,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
 
             {/* Status Filter buttons */}
             <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 text-[11px] font-bold uppercase">
-              {(['All', 'Pending', 'Processing', 'Completed', 'Failed'] as const).map((st) => (
+              {(['All', 'Verifying Payment', 'Pending', 'Processing', 'Completed', 'Cancelled', 'Failed'] as const).map((st) => (
                 <button
                   key={st}
                   onClick={() => setOrderStatusFilter(st)}
@@ -1157,8 +1157,13 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                           <td className="p-4 align-top font-mono">
                             <p className="text-white font-bold">{order.paymentMethod}</p>
                             <p className="text-indigo-400 text-[11px] font-bold mt-0.5">
-                              {order.transactionId || 'None'}
+                              {order.transactionId || order.trxId || 'None'}
                             </p>
+                            {order.walletRefunded && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[9px] font-black uppercase">
+                                Refunded to Wallet
+                              </span>
+                            )}
                           </td>
 
                           {/* Status & Actions */}
@@ -1172,19 +1177,23 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                                     ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
                                     : order.status === 'Processing'
                                     ? 'bg-indigo-950/60 border-indigo-500/40 text-indigo-400'
-                                    : order.status === 'Failed' || order.status === 'Cancelled'
+                                    : order.status === 'Pending'
+                                    ? 'bg-sky-950/60 border-sky-500/40 text-sky-400'
+                                    : order.status === 'Failed' || order.status === 'Cancelled' || order.status === 'Rejected'
                                     ? 'bg-rose-950/60 border-rose-500/40 text-rose-400'
                                     : 'bg-amber-950/60 border-amber-500/40 text-amber-400'
                                 }`}
                               >
+                                <option value="Verifying Payment">Verifying Payment</option>
                                 <option value="Pending">Pending</option>
                                 <option value="Processing">Processing</option>
                                 <option value="Completed">Completed</option>
+                                <option value="Cancelled">Cancelled</option>
                                 <option value="Failed">Failed</option>
                               </select>
 
                               {/* Quick Action buttons */}
-                              <div className="flex items-center gap-1.5 pt-1">
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                 <button
                                   onClick={() => handleOpenSendMessageModal(order)}
                                   className="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all shrink-0"
@@ -1193,22 +1202,40 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                                   <Send className="w-3 h-3" />
                                   <span>Send Text</span>
                                 </button>
-                                {order.status !== 'Completed' && (
+                                {order.status === 'Verifying Payment' && (
+                                  <button
+                                    onClick={() => updateOrderStatus(order.id, 'Pending', 'Payment verified. Ready for top-up.')}
+                                    className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] uppercase cursor-pointer"
+                                    title="Mark Payment Verified (Pending)"
+                                  >
+                                    Verify
+                                  </button>
+                                )}
+                                {(order.status === 'Pending' || order.status === 'Verifying Payment') && (
+                                  <button
+                                    onClick={() => updateOrderStatus(order.id, 'Processing', 'Payment verified. Dispatching.')}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] uppercase cursor-pointer"
+                                    title="Mark Processing"
+                                  >
+                                    Process
+                                  </button>
+                                )}
+                                {order.status !== 'Completed' && order.status !== 'Cancelled' && order.status !== 'Failed' && (
                                   <button
                                     onClick={() => updateOrderStatus(order.id, 'Completed', 'Order completed and delivered.')}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] uppercase"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] uppercase cursor-pointer"
                                     title="Mark Completed"
                                   >
                                     Done
                                   </button>
                                 )}
-                                {order.status === 'Pending' && (
+                                {order.status !== 'Cancelled' && order.status !== 'Completed' && order.status !== 'Failed' && (
                                   <button
-                                    onClick={() => updateOrderStatus(order.id, 'Processing', 'Payment verified. Dispatching.')}
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] uppercase"
-                                    title="Mark Processing"
+                                    onClick={() => updateOrderStatus(order.id, 'Cancelled')}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 font-bold text-[10px] uppercase cursor-pointer"
+                                    title="Cancel Order (Refunds wallet if paid via Unika Wallet)"
                                   >
-                                    Process
+                                    Cancel
                                   </button>
                                 )}
                               </div>
@@ -3243,7 +3270,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                     </thead>
                     <tbody className="divide-y divide-slate-800/50">
                       {orders
-                        .filter(o => o.userEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.userId === editingUser.id)
+                        .filter(o => o.customerEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.walletOwnerId === editingUser.id || o.userId === editingUser.id)
                         .map((ord) => (
                           <tr key={ord.id} className="hover:bg-slate-800/20">
                             <td className="p-3 font-mono font-bold text-indigo-400">{ord.id}</td>
@@ -3251,13 +3278,14 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                               <p className="font-bold text-white">{ord.gameName}</p>
                               <p className="text-[10px] text-slate-400">{ord.packageName}</p>
                             </td>
-                            <td className="p-3 font-mono font-bold text-emerald-400">৳{ord.totalPrice || ord.price}</td>
+                            <td className="p-3 font-mono font-bold text-emerald-400">৳{ord.price}</td>
                             <td className="p-3">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                                 ord.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
-                                ord.status === 'Processing' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                                ord.status === 'Cancelled' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
-                                'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
+                                ord.status === 'Processing' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20' :
+                                ord.status === 'Pending' ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20' :
+                                ord.status === 'Cancelled' || ord.status === 'Failed' || ord.status === 'Rejected' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
+                                'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                               }`}>
                                 {ord.status}
                               </span>
@@ -3265,7 +3293,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                             <td className="p-3 text-slate-400">{ord.date ? new Date(ord.date).toLocaleDateString() : '-'}</td>
                           </tr>
                         ))}
-                      {orders.filter(o => o.userEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.userId === editingUser.id).length === 0 && (
+                      {orders.filter(o => o.customerEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.walletOwnerId === editingUser.id || o.userId === editingUser.id).length === 0 && (
                         <tr>
                           <td colSpan={5} className="p-6 text-center text-slate-500">
                             This user has not placed any orders yet.

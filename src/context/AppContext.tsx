@@ -564,6 +564,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Orders
   const placeOrder = async (orderData: Partial<Order>): Promise<Order | null> => {
     const orderId = `ORD-${Date.now().toString().slice(-6)}`;
+    const isWalletPayment = (orderData.paymentMethod || '').toLowerCase().includes('wallet');
+
+    if (isWalletPayment && !currentUser) {
+      showToast('Please log in to pay using your wallet balance.', 'error');
+      return null;
+    }
+
     const newOrder: Order = {
       id: orderData.id || orderId,
       gameId: orderData.gameId || '',
@@ -574,28 +581,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       originalPrice: orderData.originalPrice !== undefined ? Number(orderData.originalPrice) : Number(orderData.price) || 0,
       discountAmount: Number(orderData.discountAmount) || 0,
       promoCode: orderData.promoCode ? orderData.promoCode.trim().toUpperCase() : undefined,
-      paymentMethod: orderData.paymentMethod || 'bKash',
+      paymentMethod: isWalletPayment ? 'Unika Wallet' : (orderData.paymentMethod || 'bKash'),
       transactionId: orderData.transactionId || '',
       userId: orderData.userId || '',
       zoneId: orderData.zoneId || '',
       customerEmail: orderData.customerEmail || currentUser?.email || 'guest@example.com',
       customerWhatsapp: orderData.customerWhatsapp || currentUser?.phone || '',
       date: new Date().toISOString(),
-      status: 'Pending',
+      status: isWalletPayment ? 'Pending' : 'Verifying Payment',
       robloxEmail: orderData.robloxEmail,
       robloxPass: orderData.robloxPass,
       secretCode: orderData.secretCode,
-      adminNote: orderData.adminNote || 'Awaiting manual payment verification.'
+      birthdayName: orderData.birthdayName,
+      birthdayNickname: orderData.birthdayNickname,
+      birthdayNote: orderData.birthdayNote,
+      birthdayPhoto: orderData.birthdayPhoto,
+      adminNote: isWalletPayment
+        ? 'Paid with Unika Wallet Balance. Order is Pending delivery.'
+        : (orderData.adminNote || 'Awaiting payment verification.')
     };
 
-    if (orderData.paymentMethod === 'wallet' && currentUser) {
+    if (isWalletPayment && currentUser) {
       const deductRes = await unikaDataService.deductWalletBalance(currentUser.id, newOrder.price);
       if (!deductRes.success) {
         showToast(deductRes.error || 'Failed to deduct from wallet', 'error');
         return null;
       }
-      newOrder.status = 'Processing';
-      newOrder.adminNote = 'Paid instantly with Unika Wallet Balance.';
+      newOrder.walletDeducted = true;
+      newOrder.walletRefunded = false;
+      newOrder.walletOwnerId = currentUser.id;
+    }
+
+    const saveRes = await unikaDataService.saveOrder(newOrder);
+    if (!saveRes.success) {
+      if (isWalletPayment && currentUser && newOrder.walletDeducted) {
+        await unikaDataService.refundWalletBalance(currentUser.id, newOrder.price);
+        setUsers(unikaDataService.getUsers());
+        setCurrentUser(unikaDataService.getCurrentUser());
+      }
+      showToast('Failed to place order. Please try again.', 'error');
+      return null;
     }
 
     if (newOrder.promoCode) {
@@ -603,12 +628,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPromoCodes(unikaDataService.getPromoCodes());
     }
 
-    await unikaDataService.saveOrder(newOrder);
     setOrders(unikaDataService.getOrders());
     setUsers(unikaDataService.getUsers());
     setCurrentUser(unikaDataService.getCurrentUser());
 
-    showToast(`Order ${newOrder.id} placed successfully!`, 'success');
+    showToast(
+      isWalletPayment
+        ? `Order ${newOrder.id} placed! ৳${newOrder.price} deducted from wallet.`
+        : `Order ${newOrder.id} submitted for payment verification!`,
+      'success'
+    );
     return newOrder;
   };
 
@@ -717,14 +746,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const list = unikaDataService.getOrders();
     const target = list.find(o => o.id === orderId);
     if (!target) return;
+
+    const isWalletOrder = (target.paymentMethod || '').toLowerCase().includes('wallet') || Boolean(target.walletDeducted);
+    const isRefundStatus = (st: OrderStatus) => st === 'Cancelled' || st === 'Failed' || st === 'Rejected';
+    const wasCancelledOrFailed = isRefundStatus(target.status);
+    const willBeCancelledOrFailed = isRefundStatus(status);
+    const refundLookupKey = target.walletOwnerId || target.customerEmail || String(target.userId);
+    const orderAmount = Number(target.price) || 0;
+
+    let nextWalletRefunded = target.walletRefunded;
+    let nextAdminNote = adminNote !== undefined ? adminNote : target.adminNote;
+    let didRefund = false;
+
+    if (isWalletOrder && !wasCancelledOrFailed && willBeCancelledOrFailed && !target.walletRefunded) {
+      const refundRes = await unikaDataService.refundWalletBalance(refundLookupKey, orderAmount);
+      if (!refundRes.success) {
+        showToast(refundRes.error || 'Failed to refund wallet balance for this order.', 'error');
+        return;
+      }
+      nextWalletRefunded = true;
+      didRefund = true;
+      if (adminNote === undefined) {
+        nextAdminNote = `Order ${status.toLowerCase()}. ৳${orderAmount} refunded to user wallet.`;
+      }
+
+      const adj: BalanceAdjustment = {
+        id: `adj-${Date.now()}`,
+        adminName: currentAdmin?.username || 'System',
+        adminEmail: currentAdmin?.username || 'system',
+        userEmail: refundRes.user?.email || target.customerEmail,
+        amount: orderAmount,
+        type: 'add',
+        reason: `Wallet refund for ${status.toLowerCase()} order #${target.id}`,
+        date: new Date().toISOString()
+      };
+      await unikaDataService.saveAdjustment(adj);
+      setUsers(unikaDataService.getUsers());
+      setCurrentUser(unikaDataService.getCurrentUser());
+      setAdjustments(unikaDataService.getAdjustments());
+    } else if (isWalletOrder && wasCancelledOrFailed && !willBeCancelledOrFailed && target.walletRefunded) {
+      const reDeductRes = await unikaDataService.deductWalletBalance(refundLookupKey, orderAmount);
+      if (!reDeductRes.success) {
+        showToast(reDeductRes.error || 'Cannot re-open order: insufficient user wallet balance.', 'error');
+        return;
+      }
+      nextWalletRefunded = false;
+      if (adminNote === undefined) {
+        nextAdminNote = `Order re-opened (${status}). ৳${orderAmount} deducted from user wallet.`;
+      }
+
+      const adj: BalanceAdjustment = {
+        id: `adj-${Date.now()}`,
+        adminName: currentAdmin?.username || 'System',
+        adminEmail: currentAdmin?.username || 'system',
+        userEmail: reDeductRes.user?.email || target.customerEmail,
+        amount: orderAmount,
+        type: 'deduct',
+        reason: `Wallet re-charged for re-opened order #${target.id}`,
+        date: new Date().toISOString()
+      };
+      await unikaDataService.saveAdjustment(adj);
+      setUsers(unikaDataService.getUsers());
+      setCurrentUser(unikaDataService.getCurrentUser());
+      setAdjustments(unikaDataService.getAdjustments());
+    }
+
     const updated: Order = {
       ...target,
       status,
-      adminNote: adminNote !== undefined ? adminNote : target.adminNote
+      adminNote: nextAdminNote,
+      walletRefunded: nextWalletRefunded
     };
     await unikaDataService.saveOrder(updated);
     setOrders(unikaDataService.getOrders());
-    showToast(`Order status updated to "${status}"`, 'info');
+    if (didRefund) {
+      showToast(`Order marked "${status}" and ৳${orderAmount} refunded to wallet!`, 'success');
+    } else {
+      showToast(`Order status updated to "${status}"`, 'info');
+    }
   };
 
   // Wallet

@@ -66,7 +66,7 @@ export const GameDetailPage: React.FC = () => {
   const [birthdayNote, setBirthdayNote] = useState('');
   const [birthdayPhoto, setBirthdayPhoto] = useState('');
 
-  const [paymentMethod, setPaymentMethod] = useState<'bKash' | 'Nagad' | 'Upay' | 'wallet'>('bKash');
+  const [paymentMethod, setPaymentMethod] = useState<string>('bKash');
   const [transactionId, setTransactionId] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -77,6 +77,7 @@ export const GameDetailPage: React.FC = () => {
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
   const [appliedDiscount, setAppliedDiscount] = useState<number>(0);
   const [promoError, setPromoError] = useState<string>('');
+  const payableAmount = selectedPackage ? Math.max(0, selectedPackage.price - appliedDiscount) : 0;
 
   const handleApplyPromo = () => {
     if (!selectedPackage) {
@@ -231,8 +232,9 @@ export const GameDetailPage: React.FC = () => {
         showToast('Please log in to pay using your wallet balance.', 'error');
         return;
       }
-      if ((currentUser.walletBalance || 0) < selectedPackage.price) {
-        showToast(`Insufficient wallet balance. You have ৳${currentUser.walletBalance || 0}, but package is ৳${selectedPackage.price}.`, 'error');
+      const userWalletBal = Number(currentUser.walletBalance || 0);
+      if (userWalletBal < payableAmount) {
+        showToast(`Insufficient wallet balance. You have ৳${userWalletBal}, but total amount is ৳${payableAmount}.`, 'error');
         return;
       }
     }
@@ -244,10 +246,10 @@ export const GameDetailPage: React.FC = () => {
         gameName: game.name,
         packageId: selectedPackage.id,
         packageName: selectedPackage.label,
-        price: Math.max(0, selectedPackage.price - appliedDiscount),
-      originalPrice: selectedPackage.price,
-      discountAmount: appliedDiscount,
-      promoCode: appliedPromo?.code,
+        price: payableAmount,
+        originalPrice: selectedPackage.price,
+        discountAmount: appliedDiscount,
+        promoCode: appliedPromo?.code,
         paymentMethod: paymentMethod === 'wallet' ? 'Unika Wallet' : paymentMethod,
         transactionId: paymentMethod === 'wallet' ? `WALLET-PAID-${Date.now()}` : transactionId.trim(),
         userId: playerId.trim() || robloxEmail.trim() || customerEmail.trim(),
@@ -763,7 +765,7 @@ export const GameDetailPage: React.FC = () => {
               <div className="text-xs text-slate-400 space-y-1 bg-slate-900/60 p-3.5 rounded-xl border border-slate-800">
                 <p className="font-bold text-slate-300">How to pay:</p>
                 <p>1. Open your <strong>{activeSelectedPaymentObj?.name || paymentMethod}</strong> app and select option <strong>{activeSelectedPaymentObj?.type || 'Send Money'}</strong>.</p>
-                <p>2. Send exact amount <strong className="text-indigo-400 font-mono">৳{selectedPackage ? (appliedDiscount ? appliedDiscount.finalPrice : selectedPackage.price) : 0}</strong> to <strong className="text-white font-mono">{currentPaymentNumber}</strong>.</p>
+                <p>2. Send exact amount <strong className="text-indigo-400 font-mono">৳{payableAmount}</strong> to <strong className="text-white font-mono">{currentPaymentNumber}</strong>.</p>
                 {activeSelectedPaymentObj?.instruction && (
                   <p className="text-indigo-300 font-medium pt-1">Note: {activeSelectedPaymentObj.instruction}</p>
                 )}
@@ -791,7 +793,7 @@ export const GameDetailPage: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-black text-white">Instant Wallet Deduction</h4>
                   <p className="text-xs text-slate-400">
-                    Your balance: <strong className="text-indigo-400 font-mono">৳{currentUser?.walletBalance || 0}</strong>. Amount needed: <strong className="text-white font-mono">৳{selectedPackage ? selectedPackage.price : 0}</strong>.
+                    Your balance: <strong className="text-indigo-400 font-mono">৳{Number(currentUser?.walletBalance || 0)}</strong>. Amount needed: <strong className="text-white font-mono">৳{payableAmount}</strong>.
                   </p>
                 </div>
               </div>
@@ -800,7 +802,7 @@ export const GameDetailPage: React.FC = () => {
                 <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-400 text-xs">
                   Please log in to your Unika account to pay instantly from your wallet balance.
                 </div>
-              ) : (currentUser.walletBalance || 0) < (selectedPackage?.price || 0) ? (
+              ) : Number(currentUser.walletBalance || 0) < payableAmount ? (
                 <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-400 text-xs flex items-center justify-between">
                   <span>Insufficient balance. Please top up your wallet in your profile.</span>
                   <button
@@ -814,7 +816,7 @@ export const GameDetailPage: React.FC = () => {
               ) : (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 text-xs flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Sufficient balance! Order will be marked Paid and processed automatically.</span>
+                  <span>Sufficient balance! ৳{payableAmount} will be deducted from your wallet and your order status will be set to Pending.</span>
                 </div>
               )}
             </div>
@@ -920,7 +922,19 @@ export const GameDetailPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Status:</span>
-                <span className="text-amber-400 font-bold uppercase">{orderConfirmed.status}</span>
+                <span className={`font-bold uppercase ${
+                  orderConfirmed.status === 'Completed'
+                    ? 'text-emerald-400'
+                    : orderConfirmed.status === 'Processing'
+                    ? 'text-indigo-400'
+                    : orderConfirmed.status === 'Pending'
+                    ? 'text-sky-400'
+                    : orderConfirmed.status === 'Cancelled' || orderConfirmed.status === 'Failed' || orderConfirmed.status === 'Rejected'
+                    ? 'text-rose-400'
+                    : 'text-amber-400'
+                }`}>
+                  {orderConfirmed.status}
+                </span>
               </div>
             </div>
 

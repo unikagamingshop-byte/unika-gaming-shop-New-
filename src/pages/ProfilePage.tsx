@@ -183,7 +183,10 @@ export const ProfilePage: React.FC = () => {
 
   // User's orders
   const userOrders = orders.filter(
-    o => o.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase() || o.userId === currentUser.id
+    o =>
+      o.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase() ||
+      o.walletOwnerId === currentUser.id ||
+      o.userId === currentUser.id
   );
 
   return (
@@ -493,7 +496,7 @@ export const ProfilePage: React.FC = () => {
                     <span className="text-slate-400 text-xs">{new Date(o.date).toLocaleDateString()}</span>
                   </div>
                   <h4 className="text-white font-bold text-base mt-1">{o.gameName} — {o.packageName}</h4>
-                  <p className="text-xs text-slate-500 font-mono">UID: {o.userId} | Trx: {o.transactionId}</p>
+                  <p className="text-xs text-slate-500 font-mono">UID: {o.userId} | Trx: {o.transactionId || o.trxId || 'N/A'}</p>
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -501,6 +504,8 @@ export const ProfilePage: React.FC = () => {
                   <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${
                     o.status === 'Completed' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' :
                     o.status === 'Processing' ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30' :
+                    o.status === 'Pending' ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30' :
+                    o.status === 'Cancelled' || o.status === 'Failed' || o.status === 'Rejected' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30' :
                     'bg-amber-500/15 text-amber-400 border border-amber-500/30'
                   }`}>
                     {o.status}

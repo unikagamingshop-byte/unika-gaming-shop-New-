@@ -5,7 +5,8 @@ import {
   getDoc, 
   setDoc, 
   deleteDoc, 
-  onSnapshot 
+  onSnapshot,
+  runTransaction
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import liveData from '../../live_data.json';
@@ -410,19 +411,87 @@ export class UnikaDataService {
     }
   }
 
-  public async deductWalletBalance(userId: string, amount: number): Promise<{ success: boolean; error?: string }> {
+  public async deductWalletBalance(userIdOrEmail: string, amount: number): Promise<{ success: boolean; newBalance?: number; user?: User; error?: string }> {
     try {
-      const user = this.users.find(u => u.id === userId);
+      const cleanKey = String(userIdOrEmail || '').trim();
+      const user = this.users.find(
+        u => u.id === cleanKey || u.email?.toLowerCase().trim() === cleanKey.toLowerCase()
+      );
       if (!user) return { success: false, error: 'User not found' };
-      const currentBalance = Number(user.walletBalance || 0);
-      if (currentBalance < amount) {
-        return { success: false, error: 'Insufficient wallet balance.' };
+
+      const debitAmount = Number(amount) || 0;
+      if (debitAmount < 0) return { success: false, error: 'Invalid deduction amount.' };
+
+      const userRef = doc(db, 'users', String(user.id));
+      const newBalance = await runTransaction(db, async (transaction) => {
+        const userSnap = await transaction.get(userRef);
+        const currentBalance = userSnap.exists()
+          ? Number(userSnap.data().walletBalance || 0)
+          : Number(user.walletBalance || 0);
+
+        if (currentBalance < debitAmount) {
+          throw new Error(`Insufficient wallet balance. Available: ৳${currentBalance}`);
+        }
+
+        const updatedBalance = Math.max(0, Math.round((currentBalance - debitAmount) * 100) / 100);
+        if (userSnap.exists()) {
+          transaction.update(userRef, { walletBalance: updatedBalance });
+        } else {
+          transaction.set(userRef, cleanForFirestore({ ...user, walletBalance: updatedBalance }), { merge: true });
+        }
+        return updatedBalance;
+      });
+
+      const updatedUser: User = { ...user, walletBalance: newBalance };
+      this.users = this.users.map(u => (u.id === user.id ? updatedUser : u));
+      if (this.currentUser?.id === user.id || this.currentUser?.email?.toLowerCase() === user.email?.toLowerCase()) {
+        this.currentUser = { ...this.currentUser, walletBalance: newBalance };
+        localStorage.setItem('unika_current_user', JSON.stringify(this.currentUser));
       }
-      const updatedUser = { ...user, walletBalance: currentBalance - amount };
-      await setDoc(doc(db, 'users', userId), cleanForFirestore(updatedUser), { merge: true });
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: 'Database error' };
+      this.triggerLocalUpdate();
+      return { success: true, newBalance, user: updatedUser };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Database error' };
+    }
+  }
+
+  public async refundWalletBalance(userIdOrEmail: string, amount: number): Promise<{ success: boolean; newBalance?: number; user?: User; error?: string }> {
+    try {
+      const cleanKey = String(userIdOrEmail || '').trim();
+      const user = this.users.find(
+        u => u.id === cleanKey || u.email?.toLowerCase().trim() === cleanKey.toLowerCase()
+      );
+      if (!user) return { success: false, error: 'User account not found for wallet refund.' };
+
+      const creditAmount = Number(amount) || 0;
+      if (creditAmount <= 0) return { success: true, newBalance: Number(user.walletBalance || 0), user };
+
+      const userRef = doc(db, 'users', String(user.id));
+      const newBalance = await runTransaction(db, async (transaction) => {
+        const userSnap = await transaction.get(userRef);
+        const currentBalance = userSnap.exists()
+          ? Number(userSnap.data().walletBalance || 0)
+          : Number(user.walletBalance || 0);
+
+        const updatedBalance = Math.round((currentBalance + creditAmount) * 100) / 100;
+        if (userSnap.exists()) {
+          transaction.update(userRef, { walletBalance: updatedBalance });
+        } else {
+          transaction.set(userRef, cleanForFirestore({ ...user, walletBalance: updatedBalance }), { merge: true });
+        }
+        return updatedBalance;
+      });
+
+      const updatedUser: User = { ...user, walletBalance: newBalance };
+      this.users = this.users.map(u => (u.id === user.id ? updatedUser : u));
+      if (this.currentUser?.id === user.id || this.currentUser?.email?.toLowerCase() === user.email?.toLowerCase()) {
+        this.currentUser = { ...this.currentUser, walletBalance: newBalance };
+        localStorage.setItem('unika_current_user', JSON.stringify(this.currentUser));
+      }
+      this.triggerLocalUpdate();
+      return { success: true, newBalance, user: updatedUser };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Database error during refund' };
     }
   }
 

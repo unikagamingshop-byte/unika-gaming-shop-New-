@@ -76,7 +76,7 @@ export interface Admin {
 
 export type AdminUser = Admin;
 
-export type OrderStatus = 'Pending' | 'Processing' | 'Payment Done' | 'Completed' | 'Cancelled' | 'Failed' | 'Rejected';
+export type OrderStatus = 'Verifying Payment' | 'Pending' | 'Processing' | 'Payment Done' | 'Completed' | 'Cancelled' | 'Failed' | 'Rejected';
 
 export type PromoCodeType = 'permanent' | 'limited_time' | 'one_time';
 export type DiscountType = 'percentage' | 'fixed';
@@ -129,6 +129,9 @@ export interface Order {
   birthdayNickname?: string;
   birthdayNote?: string;
   birthdayPhoto?: string;
+  walletDeducted?: boolean;
+  walletRefunded?: boolean;
+  walletOwnerId?: string;
 }
 
 export interface WalletTopup {
