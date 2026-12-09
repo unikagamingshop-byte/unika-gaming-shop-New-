@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { isOrderOwnedByUser } from '../utils/orderOwnership';
 import { 
   User,
   Game, 
@@ -3099,7 +3100,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                     : 'border-transparent text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Orders ({orders.filter(o => o.userEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.userId === editingUser.id).length})
+                Orders ({orders.filter(o => isOrderOwnedByUser(o, editingUser)).length})
               </button>
 
               <button
@@ -3270,7 +3271,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                     </thead>
                     <tbody className="divide-y divide-slate-800/50">
                       {orders
-                        .filter(o => o.customerEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.walletOwnerId === editingUser.id || o.userId === editingUser.id)
+                        .filter(o => isOrderOwnedByUser(o, editingUser))
                         .map((ord) => (
                           <tr key={ord.id} className="hover:bg-slate-800/20">
                             <td className="p-3 font-mono font-bold text-indigo-400">{ord.id}</td>
@@ -3293,7 +3294,7 @@ At Unika Gaming Shop, we prioritize the privacy and security of our gaming commu
                             <td className="p-3 text-slate-400">{ord.date ? new Date(ord.date).toLocaleDateString() : '-'}</td>
                           </tr>
                         ))}
-                      {orders.filter(o => o.customerEmail?.toLowerCase() === editingUser.email?.toLowerCase() || o.walletOwnerId === editingUser.id || o.userId === editingUser.id).length === 0 && (
+                      {orders.filter(o => isOrderOwnedByUser(o, editingUser)).length === 0 && (
                         <tr>
                           <td colSpan={5} className="p-6 text-center text-slate-500">
                             This user has not placed any orders yet.

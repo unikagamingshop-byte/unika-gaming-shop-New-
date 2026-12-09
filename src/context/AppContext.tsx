@@ -589,6 +589,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customerWhatsapp: orderData.customerWhatsapp || currentUser?.phone || '',
       date: new Date().toISOString(),
       status: isWalletPayment ? 'Pending' : 'Verifying Payment',
+      accountId: currentUser ? currentUser.id : undefined,
+      accountEmail: currentUser ? currentUser.email : undefined,
+      isGuestOrder: !currentUser,
       robloxEmail: orderData.robloxEmail,
       robloxPass: orderData.robloxPass,
       secretCode: orderData.secretCode,
@@ -751,7 +754,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isRefundStatus = (st: OrderStatus) => st === 'Cancelled' || st === 'Failed' || st === 'Rejected';
     const wasCancelledOrFailed = isRefundStatus(target.status);
     const willBeCancelledOrFailed = isRefundStatus(status);
-    const refundLookupKey = target.walletOwnerId || target.customerEmail || String(target.userId);
+    const refundLookupKey = target.walletOwnerId || target.accountId || target.accountEmail || target.customerEmail || String(target.userId);
     const orderAmount = Number(target.price) || 0;
 
     let nextWalletRefunded = target.walletRefunded;

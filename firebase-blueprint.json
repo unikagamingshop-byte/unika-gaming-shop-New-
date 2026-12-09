@@ -51,7 +51,10 @@
         "adminNote": { "type": "string" },
         "walletDeducted": { "type": "boolean" },
         "walletRefunded": { "type": "boolean" },
-        "walletOwnerId": { "type": "string" }
+        "walletOwnerId": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountEmail": { "type": "string" },
+        "isGuestOrder": { "type": "boolean" }
       },
       "required": ["id", "gameId", "packageName", "price", "status"]
     },

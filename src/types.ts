@@ -132,6 +132,9 @@ export interface Order {
   walletDeducted?: boolean;
   walletRefunded?: boolean;
   walletOwnerId?: string;
+  accountId?: string;
+  accountEmail?: string;
+  isGuestOrder?: boolean;
 }
 
 export interface WalletTopup {

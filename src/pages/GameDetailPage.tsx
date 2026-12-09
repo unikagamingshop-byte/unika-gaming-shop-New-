@@ -132,13 +132,16 @@ export const GameDetailPage: React.FC = () => {
     setSelectedPackage(null);
   }, [game]);
 
-  // Sync current user defaults
+  // Sync checkout contact defaults strictly with the active logged-in user
   useEffect(() => {
     if (currentUser) {
-      if (!customerEmail) setCustomerEmail(currentUser.email);
-      if (!customerWhatsapp) setCustomerWhatsapp(currentUser.phone || currentUser.whatsapp || '');
+      setCustomerEmail(currentUser.email || '');
+      setCustomerWhatsapp(String(currentUser.phone || currentUser.whatsapp || ''));
+    } else {
+      setCustomerEmail('');
+      setCustomerWhatsapp('');
     }
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   if (!game) {
     return (

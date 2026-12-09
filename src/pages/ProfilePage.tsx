@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { isOrderOwnedByUser } from '../utils/orderOwnership';
 import { DEFAULT_PAYMENT_METHODS, getActivePaymentNumber } from '../data/initialData';
 import { AVATAR_OPTIONS } from '../data/initialData';
 import { 
@@ -51,6 +52,12 @@ export const ProfilePage: React.FC = () => {
   const [oldPassword, setOldPassword] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setEditName(currentUser?.name || '');
+    setEditPhone(currentUser?.phone || currentUser?.whatsapp || '');
+    setEditPhoto(currentUser?.avatar || currentUser?.photo || '');
+  }, [currentUser?.id]);
 
   const rawPaymentMethods = settings?.paymentMethods && settings.paymentMethods.length > 0
     ? settings.paymentMethods
@@ -181,13 +188,8 @@ export const ProfilePage: React.FC = () => {
     }))
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-  // User's orders
-  const userOrders = orders.filter(
-    o =>
-      o.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase() ||
-      o.walletOwnerId === currentUser.id ||
-      o.userId === currentUser.id
-  );
+  // User's orders (strictly scoped to the currently logged-in user)
+  const userOrders = orders.filter((o) => isOrderOwnedByUser(o, currentUser));
 
   return (
     <div className="max-w-5xl mx-auto py-8 space-y-8">

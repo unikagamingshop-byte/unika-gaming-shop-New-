@@ -13,52 +13,43 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
+import { isOrderOwnedByUser } from '../utils/orderOwnership';
+
 export const MyOrdersPage: React.FC = () => {
   const { orders, currentUser, navigateTo } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Verifying Payment' | 'Pending' | 'Processing' | 'Completed' | 'Cancelled' | 'Failed'>('ALL');
 
-  // Filter orders
+  // Filter orders strictly per logged-in user (never show another user's orders)
   const displayedOrders = React.useMemo(() => {
     return orders.filter(order => {
       const q = searchQuery.trim().toLowerCase();
 
-      // Is it owned by the current logged-in user?
-      const isMyOrder = currentUser 
-        ? (order.customerEmail?.toLowerCase() === currentUser.email?.toLowerCase() || 
-           order.walletOwnerId === currentUser.id ||
-           order.userId === currentUser.id || 
-           (currentUser.phone && order.customerWhatsapp && String(order.customerWhatsapp).includes(String(currentUser.phone))))
-        : false;
-
-      // Does it match the search query?
-      const matchesSearch = q ? (
-        order.id.toLowerCase().includes(q) ||
-        order.gameName.toLowerCase().includes(q) ||
-        String(order.packageName).toLowerCase().includes(q) ||
-        (order.transactionId && String(order.transactionId).toLowerCase().includes(q)) ||
-        (order.trxId && String(order.trxId).toLowerCase().includes(q)) ||
-        (order.customerEmail && order.customerEmail.toLowerCase().includes(q)) ||
-        (order.customerWhatsapp && String(order.customerWhatsapp).includes(q))
-      ) : true;
-
       const matchesStatus = statusFilter === 'ALL' || order.status === statusFilter;
 
-      // Display logic based on auth state
       if (currentUser) {
-        // If logged in, show their orders. Apply search filter if present.
-        return isMyOrder && matchesSearch && matchesStatus;
+        // Strictly match only orders belonging to this exact logged-in user account.
+        if (!isOrderOwnedByUser(order, currentUser)) {
+          return false;
+        }
+
+        const matchesSearch = q ? (
+          order.id.toLowerCase().includes(q) ||
+          order.gameName.toLowerCase().includes(q) ||
+          String(order.packageName).toLowerCase().includes(q) ||
+          (order.transactionId && String(order.transactionId).toLowerCase().includes(q)) ||
+          (order.trxId && String(order.trxId).toLowerCase().includes(q)) ||
+          (order.customerEmail && order.customerEmail.toLowerCase().includes(q))
+        ) : true;
+
+        return matchesSearch && matchesStatus;
       } else {
-        // If guest (not logged in), show nothing by default.
+        // When logged out, never expose registered users' orders.
+        // Only allow looking up an unowned guest order by its exact Order ID.
         if (!q) return false;
 
-        // For guests, only allow exact matches on specific fields to protect privacy.
-        const guestMatch = 
-          order.id.toLowerCase() === q ||
-          (order.transactionId && String(order.transactionId).toLowerCase() === q) ||
-          (order.trxId && String(order.trxId).toLowerCase() === q) ||
-          (order.customerWhatsapp && String(order.customerWhatsapp) === q) ||
-          (order.customerEmail && order.customerEmail.toLowerCase() === q);
+        const isGuestOnlyOrder = order.isGuestOrder === true && !order.accountId && !order.walletOwnerId;
+        const guestMatch = isGuestOnlyOrder && order.id.toLowerCase() === q;
 
         return guestMatch && matchesStatus;
       }
@@ -134,7 +125,11 @@ export const MyOrdersPage: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Order ID, TrxID, Email, or Phone..."
+            placeholder={
+              currentUser
+                ? 'Search your orders by Order ID, Game, or TrxID...'
+                : 'Enter your Guest Order ID (e.g. ORD-123456)...'
+            }
             className="w-full pl-10 sm:pl-12 pr-4 py-3 sm:py-3.5 bg-slate-950/80 border border-slate-800 focus:border-indigo-500 rounded-xl sm:rounded-2xl text-white text-xs sm:text-sm font-medium focus:outline-none"
           />
         </div>
@@ -247,18 +242,30 @@ export const MyOrdersPage: React.FC = () => {
         ) : (
           <div className="text-center py-20 bg-slate-900/40 border border-dashed border-slate-800 rounded-3xl p-8 space-y-4">
             <Package className="w-12 h-12 text-slate-600 mx-auto" />
-            <h3 className="text-lg font-bold text-white">No orders found</h3>
+            <h3 className="text-lg font-bold text-white">
+              {currentUser ? 'No orders found' : 'Sign in to view your orders'}
+            </h3>
             <p className="text-slate-400 text-xs max-w-sm mx-auto">
               {currentUser 
                 ? "You haven't placed any orders with this account yet, or no orders match your search." 
-                : "No orders found. If you ordered as a guest, search above with your exact Order ID or WhatsApp number."}
+                : "To protect customer privacy, account orders are only visible when logged in. Guests can track a guest order using its exact Order ID above."}
             </p>
-            <button
-              onClick={() => navigateTo('store')}
-              className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider"
-            >
-              Browse Games in Store
-            </button>
+            <div className="flex items-center justify-center gap-3 flex-wrap">
+              {!currentUser && (
+                <button
+                  onClick={() => navigateTo('login')}
+                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Log In to My Account
+                </button>
+              )}
+              <button
+                onClick={() => navigateTo('store')}
+                className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer"
+              >
+                Browse Games in Store
+              </button>
+            </div>
           </div>
         )}
       </div>
